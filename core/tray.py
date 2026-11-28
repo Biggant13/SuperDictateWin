@@ -5,7 +5,6 @@ import pystray
 from core.stats import get_stats_text
 from core.version import __version__
 from core.logger import open_log_file
-from core.log_viewer import open_log_viewer
 from core.qt_utils import dispatcher
 
 def _make_icon_image():
@@ -26,24 +25,44 @@ def start_tray(on_quit, sound_state, toggle_sound):
         def toggle_sound_action(icon, item):
             toggle_sound()
 
+        # --- Вложенное меню: Управление ---
+        settings_menu = pystray.Menu(
+            pystray.MenuItem("⚙️ Настройки приложения", lambda icon, item: dispatcher.open_settings.emit()),
+            pystray.MenuItem("✍️ Менеджер промтов", lambda icon, item: dispatcher.open_prompt.emit()),
+            pystray.MenuItem("📚 Словарь систем", lambda icon, item: dispatcher.open_systems.emit()),
+            pystray.Menu.SEPARATOR,
+            pystray.MenuItem("🔊 Звуковые сигналы", toggle_sound_action, checked=lambda item: sound_state[0])
+        )
+
+        # --- Вложенное меню: Помощь и логи ---
+        help_menu = pystray.Menu(
+            pystray.MenuItem("👁️ Окно логов", lambda icon, item: dispatcher.open_log.emit()),
+            pystray.MenuItem("📄 Открыть лог в блокноте", lambda icon, item: open_log_file()),
+            pystray.Menu.SEPARATOR,
+            pystray.MenuItem("❓ Как пользоваться", lambda icon, item: dispatcher.open_help.emit())
+        )
+
+        # --- Главное меню ---
         menu = pystray.Menu(
             pystray.MenuItem(f"SuperDictate v{__version__}", None, enabled=False),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem(lambda item: get_stats_text()[0], None, enabled=False),
             pystray.MenuItem(lambda item: get_stats_text()[1], None, enabled=False),
             pystray.Menu.SEPARATOR,
-            pystray.MenuItem("⚙️ Настройки...", lambda icon, item: dispatcher.open_settings.emit()),
-            pystray.MenuItem("❓ Как пользоваться", lambda icon, item: dispatcher.open_help.emit()),
-            pystray.MenuItem("✍️ Промт", lambda icon, item: dispatcher.open_prompt.emit()),
-            pystray.MenuItem("🔠 Восстановить имена из буфера", lambda icon, item: dispatcher.restore_names.emit()),
-            pystray.MenuItem("📚 Словарь систем", lambda icon, item: dispatcher.open_systems.emit()),
-            pystray.MenuItem("👁️ Просмотр логов", lambda icon, item: dispatcher.open_log.emit()),
-            pystray.MenuItem("📄 Открыть лог в блокноте", lambda icon, item: open_log_file()),
-            pystray.MenuItem("📁 Папка встреч", lambda icon, item: dispatcher.open_meetings.emit()),
-            pystray.MenuItem("🎧 Расшифровать аудиофайл...", lambda icon, item: dispatcher.open_transcribe_file.emit()),
+            
+            # Часто используемые действия
             pystray.MenuItem("📝 Распознавания", lambda icon, item: dispatcher.open_history.emit(), default=True),
+            pystray.MenuItem("📁 Папка встреч", lambda icon, item: dispatcher.open_meetings.emit()),
+            pystray.MenuItem("📋 Скопировать текст последней встречи", lambda icon, item: dispatcher.copy_latest_meeting.emit()),
+            pystray.MenuItem("🔠 Восстановить имена из буфера", lambda icon, item: dispatcher.restore_names.emit()),
+            
             pystray.Menu.SEPARATOR,
-            pystray.MenuItem("🔊 Звуковые сигналы", toggle_sound_action, checked=lambda item: sound_state[0]),
+            
+            # Вложенные меню
+            pystray.MenuItem("⚙️ Управление", settings_menu),
+            pystray.MenuItem("❓ Помощь и логи", help_menu),
+            
+            pystray.Menu.SEPARATOR,
             pystray.MenuItem("❌ Выход", quit_action)
         )
 

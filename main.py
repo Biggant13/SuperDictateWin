@@ -457,6 +457,31 @@ def main():
         restored = deanonymize_text(text, orig_filepath)
         pyperclip.copy(restored)
         logger.info("[Main] Имена успешно восстановлены в буфере обмена!")
+    
+    def copy_latest_meeting_text():
+        import pyperclip
+        folder = os.path.abspath("meetings")
+        if not os.path.exists(folder): return
+        
+        # Ищем самый свежий _anon.txt, если его нет — то обычный .txt
+        files = [os.path.join(folder, f) for f in os.listdir(folder) if f.endswith("_anon.txt")]
+        if not files:
+            files = [os.path.join(folder, f) for f in os.listdir(folder) 
+                     if f.endswith(".txt") and not f.endswith("_AI_Summary.txt") and not f.endswith("_map.json")]
+            
+        if not files:
+            logger.warning("[Main] Нет файлов встреч для копирования.")
+            return
+            
+        latest_file = max(files, key=os.path.getmtime)
+        try:
+            with open(latest_file, "r", encoding="utf-8") as f:
+                text = f.read()
+            pyperclip.copy(text)
+            logger.info(f"[Main] 📋 Текст скопирован в буфер: {os.path.basename(latest_file)}")
+        except Exception as e:
+            logger.error(f"[Main] Ошибка чтения файла для копирования: {e}")
+    
     # --- ПОДКЛЮЧЕНИЕ СИГНАЛОВ ТРЕЯ ---
     dispatcher.open_settings.connect(open_settings)
     dispatcher.open_history.connect(open_history)
@@ -468,6 +493,8 @@ def main():
     dispatcher.open_log.connect(lambda: open_log_viewer(None))
     dispatcher.restore_names.connect(restore_last_names)
     dispatcher.open_systems.connect(open_systems_editor)
+    dispatcher.copy_latest_meeting.connect(copy_latest_meeting_text)
+
 
 
 
