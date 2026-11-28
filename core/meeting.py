@@ -82,6 +82,18 @@ def _meeting_worker(wav_path, output_txt_path, prompt_text, config_dict):
                         f.write(f"[{speaker_label}]: {text}\n")
                         
         worker_logger.info(f"[Worker] ✅ Готово! Сохранено: {output_txt_path}")
+        try:
+            from core.anonymizer import anonymize_text
+            with open(output_txt_path, "r", encoding="utf-8") as f:
+                full_text = f.read()
+            
+            anon_text = anonymize_text(full_text, output_txt_path)
+            anon_path = output_txt_path.replace(".txt", "_anon.txt")
+            with open(anon_path, "w", encoding="utf-8") as f:
+                f.write(anon_text)
+            worker_logger.info(f"[Worker] 🛡️ Обезличенная версия сохранена: {anon_path}")
+        except Exception as e:
+            worker_logger.error(f"[Worker] ❌ Ошибка обезличивания: {e}")
         
     except Exception as e:
         worker_logger.error(f"[Worker] ❌ КРИТИЧЕСКАЯ ОШИБКА: {e}")

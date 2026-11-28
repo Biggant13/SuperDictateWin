@@ -35,6 +35,8 @@ def start_tray(on_quit, sound_state, toggle_sound):
             pystray.MenuItem("⚙️ Настройки...", lambda icon, item: dispatcher.open_settings.emit()),
             pystray.MenuItem("❓ Как пользоваться", lambda icon, item: dispatcher.open_help.emit()),
             pystray.MenuItem("✍️ Промт", lambda icon, item: dispatcher.open_prompt.emit()),
+            pystray.MenuItem("🔠 Восстановить имена из буфера", lambda icon, item: dispatcher.restore_names.emit()),
+            pystray.MenuItem("📚 Словарь систем", lambda icon, item: dispatcher.open_systems.emit()),
             pystray.MenuItem("👁️ Просмотр логов", lambda icon, item: dispatcher.open_log.emit()),
             pystray.MenuItem("📄 Открыть лог в блокноте", lambda icon, item: open_log_file()),
             pystray.MenuItem("📁 Папка встреч", lambda icon, item: dispatcher.open_meetings.emit()),

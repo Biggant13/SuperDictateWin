@@ -399,6 +399,7 @@ def main():
         except Exception as e:
             logger.error(f"[Main] Не удалось открыть папку встреч: {e}")
 
+
     def open_prompt():
         from core.prompt_editor import open_prompt_window
         prompts_dict = cfg.get("meeting_prompts", {"По умолчанию": "Ты — ассистент, который делает краткое резюме встреч..."})
@@ -418,7 +419,44 @@ def main():
     def open_help():
         from core.help_window import open_help_window
         open_help_window(None)
+    
+    def open_systems_editor():
+        from core.systems_editor import open_systems_window
+        
+        # Загружаем текущий список или дефолтный
+        default_systems = ["Пиксо", "Сфера", "Фактор", "FO", "FS", "TFS", "КДО", "УКЭП", "МЧД"]
+        current_systems = cfg.get("custom_systems", default_systems)
+        
+        def on_save(new_systems):
+            cfg["custom_systems"] = new_systems
+            with open(CONFIG_PATH, "w", encoding="utf-8") as f:
+                json.dump(cfg, f, indent=2, ensure_ascii=False)
+            logger.info("[Main] Словарь систем обновлен.")
+            
+        open_systems_window(None, current_systems, on_save)
 
+    def restore_last_names():
+        import pyperclip
+        from core.anonymizer import deanonymize_text
+        
+        # Ищем самый свежий файл _map.json
+        folder = os.path.abspath("meetings")
+        if not os.path.exists(folder): return
+        files = [os.path.join(folder, f) for f in os.listdir(folder) if f.endswith("_map.json")]
+        if not files: 
+            logger.warning("[Main] Нет сохраненных словарей для восстановления.")
+            return
+            
+        latest_map = max(files, key=os.path.getmtime)
+        # Нам нужен путь оригинального файла, чтобы найти карту
+        orig_filepath = latest_map.replace("_map.json", ".txt")
+        
+        text = pyperclip.paste()
+        if not text.strip(): return
+        
+        restored = deanonymize_text(text, orig_filepath)
+        pyperclip.copy(restored)
+        logger.info("[Main] Имена успешно восстановлены в буфере обмена!")
     # --- ПОДКЛЮЧЕНИЕ СИГНАЛОВ ТРЕЯ ---
     dispatcher.open_settings.connect(open_settings)
     dispatcher.open_history.connect(open_history)
@@ -428,6 +466,10 @@ def main():
     dispatcher.open_prompt.connect(open_prompt)
     dispatcher.open_help.connect(open_help)
     dispatcher.open_log.connect(lambda: open_log_viewer(None))
+    dispatcher.restore_names.connect(restore_last_names)
+    dispatcher.open_systems.connect(open_systems_editor)
+
+
 
     # Запускаем трей (без коллбэков, только базовые действия)
     start_tray(
