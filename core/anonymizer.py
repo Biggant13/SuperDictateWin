@@ -1,6 +1,8 @@
 import re
 import json
 import os
+import random
+import string
 from natasha import Segmenter, NewsNERTagger, NewsEmbedding, Doc
 from core.logger import setup_logger
 from core.config import load_config
@@ -11,70 +13,75 @@ segmenter = Segmenter()
 emb = NewsEmbedding()
 ner_tagger = NewsNERTagger(emb)
 
-# Словарь по умолчанию (если в конфиге ничего нет)
 DEFAULT_SYSTEMS = ["Пиксо", "Сфера", "Фактор", "FO", "FS", "TFS", "КДО", "УКЭП", "МЧД"]
 
+def _generate_hash(length=3):
+    """Генерирует случайный набор заглавных букв, например 'XQZ'"""
+    return ''.join(random.choices(string.ascii_uppercase, k=length))
+
 def anonymize_text(text: str, filepath: str):
-    """Обезличивает текст и сохраняет карту замен."""
     mapping = {}
-    counter = {"PER": 1, "ORG": 1, "SYS": 1, "PHONE": 1, "EMAIL": 1, "CONTRACT": 1}
+    used_aliases = set()
     
-    # Загружаем кастомный словарь из конфига
     cfg = load_config()
     custom_systems = cfg.get("custom_systems", DEFAULT_SYSTEMS)
     
-    # 1. Ищем имена (PER) и организации (ORG) через Natasha
+    # 1. Natasha (Имена и Организации)
     doc = Doc(text)
     doc.segment(segmenter)
     doc.tag_ner(ner_tagger)
     
     for span in doc.spans:
-        if span.type == "PER":
+        if span.type in ("PER", "ORG"):
             name = span.text.strip(".,!?;:-—\"'() ")
-            if name and name not in mapping:
-                placeholder = f"[Сотрудник {counter['PER']}]"
+            if name and name not in mapping.values():
+                prefix = "PERSON" if span.type == "PER" else "ORG"
+                
+                # Генерируем уникальный хеш
+                placeholder = f"[{prefix}_{_generate_hash()}]"
+                while placeholder in used_aliases:
+                    placeholder = f"[{prefix}_{_generate_hash()}]"
+                used_aliases.add(placeholder)
+                
                 mapping[placeholder] = name
                 pattern = re.compile(rf"(?<!\w){re.escape(name)}(?!\w)")
                 text = pattern.sub(placeholder, text)
-                counter["PER"] += 1
-                
-        elif span.type == "ORG":
-            org = span.text.strip(".,!?;:-—\"'() ")
-            if org and org not in mapping:
-                placeholder = f"[Организация {counter['ORG']}]"
-                mapping[placeholder] = org
-                pattern = re.compile(rf"(?<!\w){re.escape(org)}(?!\w)")
-                text = pattern.sub(placeholder, text)
-                counter["ORG"] += 1
 
-    # 2. Ищем внутренние системы из конфига (регистронезависимо)
+    # 2. Внутренние системы
     for sys_name in custom_systems:
         if not sys_name.strip(): continue
         pattern = re.compile(rf"(?<!\w){re.escape(sys_name.strip())}(?!\w)", re.IGNORECASE)
-        # Ищем все уникальные совпадения (чтобы сохранить регистр в map)
         matches = set(m.group(0) for m in pattern.finditer(text))
         for match in matches:
-            placeholder = f"[Система {counter['SYS']}]"
-            mapping[placeholder] = match
-            text = re.sub(pattern, placeholder, text)
-            counter["SYS"] += 1
+            if match not in mapping.values():
+                placeholder = f"[SYS_{_generate_hash()}]"
+                while placeholder in used_aliases:
+                    placeholder = f"[SYS_{_generate_hash()}]"
+                used_aliases.add(placeholder)
+                
+                mapping[placeholder] = match
+                text = re.sub(pattern, placeholder, text)
 
-    # 3. Regex для телефонов, почт и договоров
+    # 3. Регулярные выражения
     patterns = {
-        "PHONE": r"(\+7|8)[\s\-]?\(?\d{3}\)?[\s\-]?\d{3}[\s\-]?\d{2}[\s\-]?\d{2}",
+        "URL": r"https?://[^\s]+",
         "EMAIL": r"[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+",
-        "CONTRACT": r"(?:договор|контракт|№)\s*[\w\-/]+"
+        "PHONE": r"(\+7|8)[\s\-]?\(?\d{3}\)?[\s\-]?\d{3}[\s\-]?\d{2}[\s\-]?\d{2}",
+        "TASK": r"\b[A-Z]{2,5}-\d+\b|\B#\d{2,6}\b",
+        "DATE": r"\b\d{1,2}[./]\d{1,2}[./]\d{2,4}\b|\b\d{1,2}\s+(января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря)\b"
     }
     
     for p_type, pattern in patterns.items():
         for match in set(re.findall(pattern, text, flags=re.IGNORECASE)):
-            if match not in mapping.values():
-                placeholder = f"[{p_type} {counter[p_type]}]"
+            if match and match not in mapping.values():
+                placeholder = f"[{p_type}_{_generate_hash()}]"
+                while placeholder in used_aliases:
+                    placeholder = f"[{p_type}_{_generate_hash()}]"
+                used_aliases.add(placeholder)
+                
                 mapping[placeholder] = match
                 text = text.replace(match, placeholder)
-                counter[p_type] += 1
 
-    # Сохраняем карту
     map_path = filepath.replace(".txt", "_map.json")
     with open(map_path, "w", encoding="utf-8") as f:
         json.dump(mapping, f, ensure_ascii=False, indent=2)
@@ -82,7 +89,6 @@ def anonymize_text(text: str, filepath: str):
     return text
 
 def deanonymize_text(text: str, filepath: str):
-    """Возвращает настоящие имена, аккуратно расставляя пробелы."""
     map_path = filepath.replace(".txt", "_map.json")
     if not os.path.exists(map_path):
         return text
@@ -93,20 +99,13 @@ def deanonymize_text(text: str, filepath: str):
     for placeholder in sorted(mapping.keys(), key=len, reverse=True):
         real_name = mapping[placeholder]
         
-        # Обновленная регулярка, чтобы ловить [Организация N]
-        match = re.match(r"\[(Сотрудник|Организация|Система|PHONE|EMAIL|CONTRACT)\s*(\d+)\]", placeholder)
+        # Ищем плейсхолдеры вида [PERSON_XQZ], [SYS_ABC] и т.д.
+        match = re.match(r"\[(PERSON|ORG|SYS|URL|EMAIL|PHONE|TASK|DATE)_([A-Z]+)\]", placeholder)
         if match:
             prefix = match.group(1)
-            num = match.group(2)
+            alias = match.group(2)
             
-            if prefix == "Сотрудник":
-                pattern = re.compile(rf"\[?\s*Сотрудник[а-я]*\s*{num}\s*\]?", re.IGNORECASE)
-            elif prefix == "Организация":
-                pattern = re.compile(rf"\[?\s*Организаци[а-я]*\s*{num}\s*\]?", re.IGNORECASE)
-            elif prefix == "Система":
-                pattern = re.compile(rf"\[?\s*Систем[а-я]*\s*{num}\s*\]?", re.IGNORECASE)
-            else:
-                pattern = re.compile(rf"\[?\s*{prefix}\s*{num}\s*\]?", re.IGNORECASE)
+            pattern = re.compile(rf"\[?\s*{prefix}[_\s]*{alias}\s*\]?", re.IGNORECASE)
                 
             def repl(m):
                 matched = m.group(0)

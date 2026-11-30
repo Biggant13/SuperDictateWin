@@ -87,7 +87,23 @@ def _meeting_worker(wav_path, output_txt_path, prompt_text, config_dict):
             with open(output_txt_path, "r", encoding="utf-8") as f:
                 full_text = f.read()
             
-            anon_text = anonymize_text(full_text, output_txt_path)
+            # --- РАЗДЕЛЯЕМ ПРОМТ И ТЕКСТ ВСТРЕЧИ ---
+            marker = "--- РАСШИФРОВКА ВСТРЕЧИ ---"
+            if marker in full_text:
+                parts = full_text.split(marker, 1)
+                # Промт оставляем как есть, добавляем маркер обратно
+                prompt_part = parts[0] + marker + "\n\n"
+                transcript_part = parts[1]
+            else:
+                prompt_part = ""
+                transcript_part = full_text
+            
+            # Обезличиваем ТОЛЬКО текст расшифровки
+            anon_transcript = anonymize_text(transcript_part, output_txt_path)
+            
+            # Склеиваем обратно
+            anon_text = prompt_part + anon_transcript
+            
             anon_path = output_txt_path.replace(".txt", "_anon.txt")
             with open(anon_path, "w", encoding="utf-8") as f:
                 f.write(anon_text)
