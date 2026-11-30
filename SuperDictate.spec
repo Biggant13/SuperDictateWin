@@ -3,9 +3,20 @@ import os
 import sys
 from PyInstaller.utils.hooks import collect_all, collect_data_files
 
+
 datas = []
 binaries = []
 hiddenimports = []
+
+# Собираем natasha и её зависимости
+for pkg in ['natasha', 'yargy', 'razdel', 'slovnet', 'pymorphy2', 'pymorphy3', 'pymorphy2_dicts_ru']:
+    try:
+        tmp_ret = collect_all(pkg)
+        datas += tmp_ret[0]
+        binaries += tmp_ret[1]
+        hiddenimports += tmp_ret[2]
+    except Exception:
+        pass
 
 # onnx-asr (загрузчик моделей GigaAM)
 tmp_datas, tmp_binaries, tmp_hidden = collect_all('onnx_asr')
@@ -32,15 +43,23 @@ if os.path.exists('config.json'):
 
 # Скрытые импорты
 hiddenimports += [
-    # --- ВСТАВИТЬ ПОСЛЕ ЭТОЙ СТРОКИ ---
-    'soundcard',               # Добавлено для захвата системного звука (F8)
-    # --- КОНЕЦ ВСТАВКИ ---
+    'soundcard',              
     'sounddevice',
     'pyperclip',
     'PIL._tkinter_finder',
     'onnx_asr',
     'onnxruntime',
     'psutil',
+    'multiprocessing',
+    'multiprocessing.spawn',
+    'multiprocessing.popen_spawn_win32',
+    'natasha',
+    'yargy',
+    'razdel',
+    'slovnet',
+    'pymorphy2',
+    'pymorphy3',
+    'pymorphy2_dicts_ru'
 ]
 
 if sys.platform == 'win32':

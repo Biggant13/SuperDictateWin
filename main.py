@@ -516,5 +516,6 @@ def main():
         _shutdown()
 
 if __name__ == "__main__":
-    multiprocessing.freeze_support()
+    import multiprocessing
+    multiprocessing.freeze_support()  # Обязательно первым!
     main()
