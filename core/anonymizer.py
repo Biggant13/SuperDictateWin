@@ -26,18 +26,17 @@ def anonymize_text(text: str, filepath: str):
     cfg = load_config()
     custom_systems = cfg.get("custom_systems", DEFAULT_SYSTEMS)
     
-    # 1. Natasha (Имена и Организации)
+    # 1. Natasha (Имена, Организации и Города)
     doc = Doc(text)
     doc.segment(segmenter)
     doc.tag_ner(ner_tagger)
     
     for span in doc.spans:
-        if span.type in ("PER", "ORG"):
+        if span.type in ("PER", "ORG", "LOC"): # <--- Добавили LOC (Города)
             name = span.text.strip(".,!?;:-—\"'() ")
             if name and name not in mapping.values():
-                prefix = "PERSON" if span.type == "PER" else "ORG"
+                prefix = "PERSON" if span.type == "PER" else ("ORG" if span.type == "ORG" else "LOC")
                 
-                # Генерируем уникальный хеш
                 placeholder = f"[{prefix}_{_generate_hash()}]"
                 while placeholder in used_aliases:
                     placeholder = f"[{prefix}_{_generate_hash()}]"
@@ -68,7 +67,13 @@ def anonymize_text(text: str, filepath: str):
         "EMAIL": r"[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+",
         "PHONE": r"(\+7|8)[\s\-]?\(?\d{3}\)?[\s\-]?\d{3}[\s\-]?\d{2}[\s\-]?\d{2}",
         "TASK": r"\b[A-Z]{2,5}-\d+\b|\B#\d{2,6}\b",
-        "DATE": r"\b\d{1,2}[./]\d{1,2}[./]\d{2,4}\b|\b\d{1,2}\s+(января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря)\b"
+        "DATE": r"\b\d{1,2}[./]\d{1,2}[./]\d{2,4}\b|\b\d{1,2}\s+(января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря)\b",
+        
+        # Микросервисы и технические названия (kebab-case, snake_case, CamelCase)
+        "TECH": r"\b[a-zA-Z]+[-_][a-zA-Z0-9_-]+\b|\b[a-z]+[A-Z][a-zA-Z0-9]*\b",
+        
+        # АНГЛИЙСКИЕ СЛОВА (Закомментируй строку ниже, если хочешь их прятать)
+        "ENG": r"\b[a-zA-Z]{4,}\b" 
     }
     
     for p_type, pattern in patterns.items():
@@ -99,8 +104,8 @@ def deanonymize_text(text: str, filepath: str):
     for placeholder in sorted(mapping.keys(), key=len, reverse=True):
         real_name = mapping[placeholder]
         
-        # Ищем плейсхолдеры вида [PERSON_XQZ], [SYS_ABC] и т.д.
-        match = re.match(r"\[(PERSON|ORG|SYS|URL|EMAIL|PHONE|TASK|DATE)_([A-Z]+)\]", placeholder)
+        # Обновили регулярку для новых тегов (LOC, TECH, ENG)
+        match = re.match(r"\[(PERSON|ORG|LOC|SYS|URL|EMAIL|PHONE|TASK|DATE|TECH|ENG)_([A-Z]+)\]", placeholder)
         if match:
             prefix = match.group(1)
             alias = match.group(2)
