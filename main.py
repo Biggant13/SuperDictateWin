@@ -21,6 +21,7 @@ import threading
 import queue
 import json
 import multiprocessing
+from logging.handlers import QueueListener, QueueHandler
 
 from core.platform import get_platform
 from core.logger import setup_logger
@@ -167,7 +168,13 @@ def main():
 
     hotkey_mgr_mic = HotkeyManager(hotkey_mic_set, lambda: start_recording(audio_mic), lambda: stop_recording(audio_mic), logger)
     hotkey_mgr_sys = HotkeyManager(hotkey_sys_set, lambda: start_recording(audio_sys), lambda: stop_recording(audio_sys), logger)
-    meeting_recorder = MeetingRecorder(audio_mic, audio_sys, transcriber, processing_lock)
+    # Настраиваем очередь логов для воркеров
+    log_queue = multiprocessing.Queue()
+    # Берем текущие обработчики логов (файл и консоль)
+    handlers = logger.handlers[:]
+    queue_listener = QueueListener(log_queue, *handlers, respect_handler_level=True)
+    queue_listener.start()
+    meeting_recorder = MeetingRecorder(audio_mic, audio_sys, transcriber, processing_lock, log_queue)    
     hotkey_meeting_set = parse_hotkey(cfg.get("hotkey_meeting", "f7"))
 
     def toggle_meeting():
@@ -528,8 +535,10 @@ def main():
         print("\n[Main] Выход.")
         _shutdown()
     signal.signal(signal.SIGINT, _sigint)
+    
 
     try:
+        queue_listener.stop()
         app.exec()  # Запускаем главный цикл Qt
     finally:
         _shutdown()

@@ -1,7 +1,8 @@
 import os
+import pyperclip
 from PySide6.QtWidgets import QDialog, QVBoxLayout, QPlainTextEdit, QPushButton, QHBoxLayout
 from PySide6.QtCore import QTimer, Qt
-from PySide6.QtGui import QTextCursor, QTextCharFormat, QColor, QFont, QCursor
+from PySide6.QtGui import QTextCursor, QTextCharFormat, QColor, QFont, QCursor, QKeySequence
 
 from core.config import BASE_DIR
 from core.qt_utils import get_qapp
@@ -10,6 +11,15 @@ from core.qt_utils import get_qapp
 LOG_FILE = os.path.join(BASE_DIR, "superdictate.log")
 
 _instance = None
+
+class SafeLogTextEdit(QPlainTextEdit):
+    def keyPressEvent(self, event):
+        if event.matches(QKeySequence.Copy):
+            cursor = self.textCursor()
+            if cursor.hasSelection():
+                pyperclip.copy(cursor.selectedText())
+            return
+        super().keyPressEvent(event)
 
 class LogViewerDialog(QDialog):
     def __init__(self):
@@ -32,7 +42,7 @@ class LogViewerDialog(QDialog):
         layout.setSpacing(10)
 
         # Текстовое поле для логов
-        self.text_edit = QPlainTextEdit()
+        self.text_edit = SafeLogTextEdit()
         self.text_edit.setReadOnly(True)
         self.text_edit.setFont(QFont("Consolas", 10))
         self.text_edit.setStyleSheet("""
@@ -45,6 +55,9 @@ class LogViewerDialog(QDialog):
             }
         """)
         layout.addWidget(self.text_edit)
+
+        # Принудительное копирование (обход конфликта с pynput)
+
 
         # Кнопки внизу
         btn_layout = QHBoxLayout()
@@ -70,6 +83,11 @@ class LogViewerDialog(QDialog):
 
         # Первичная загрузка
         self._load_initial()
+
+    def _force_copy(self):
+        cursor = self.text_edit.textCursor()
+        if cursor.hasSelection():
+            pyperclip.copy(cursor.selectedText())
 
     def _load_initial(self):
         """Загружает последние 1000 строк при открытии."""

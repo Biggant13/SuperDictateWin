@@ -10,10 +10,17 @@ import wave
 logger = logging.getLogger(__name__)
 
 # --- ЭТОТ ФУНКЦИЯ БУДЕТ РАБОТАТЬ В ОТДЕЛЬНОМ ПРОЦЕССЕ ---
-def _meeting_worker(wav_path, output_txt_path, prompt_text, config_dict):
-    """Воркер для обработки встречи. Запускается в отдельном процессе для изоляции крашей."""
+def _meeting_worker(wav_path, output_txt_path, prompt_text, config_dict, log_queue=None):
+    """Воркер для обработки встречи."""
     import logging
-    logging.basicConfig(level=logging.INFO)
+    from logging.handlers import QueueHandler
+    
+    # Вешаем QueueHandler на КОРНЕВОЙ логгер, чтобы все модули (diarizer, transcriber) писали в файл
+    root_logger = logging.getLogger()
+    root_logger.setLevel(logging.INFO)
+    if log_queue:
+        root_logger.addHandler(QueueHandler(log_queue))
+        
     worker_logger = logging.getLogger("MeetingWorker")
     
     try:
@@ -122,7 +129,7 @@ def _meeting_worker(wav_path, output_txt_path, prompt_text, config_dict):
 
 # --- ОСНОВНОЙ КЛАСС ---
 class MeetingRecorder:
-    def __init__(self, audio_mic, audio_sys, transcriber, processing_lock):
+    def __init__(self, audio_mic, audio_sys, transcriber, processing_lock, log_queue=None):
         self.audio_mic = audio_mic
         self.audio_sys = audio_sys
         self.transcriber = transcriber
@@ -133,6 +140,7 @@ class MeetingRecorder:
         self.is_processing = False
         self.file_path = ""
         self.current_wav_path = "" # Путь к сохраненному аудио
+        self.log_queue = log_queue
 
     def start(self, prompt_text=""):
         if self.recording or self.is_processing:
@@ -239,7 +247,7 @@ class MeetingRecorder:
             # Создаем и запускаем процесс
             p = multiprocessing.Process(
                 target=_meeting_worker,
-                args=(self.current_wav_path, self.file_path, prompt_text, config_dict),
+                args=(self.current_wav_path, self.file_path, prompt_text, config_dict, self.log_queue),
                 daemon=True
             )
             p.start()

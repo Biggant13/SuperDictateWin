@@ -2,8 +2,28 @@ from PySide6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushB
                                QListWidget, QListWidgetItem, QPlainTextEdit, QMessageBox, 
                                QInputDialog, QWidget, QSplitter)
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QCursor, QFont
+from PySide6.QtGui import QCursor, QFont, QKeySequence
+import pyperclip
 from core.qt_utils import get_qapp
+from PySide6.QtWidgets import QPlainTextEdit
+
+class SafePlainTextEdit(QPlainTextEdit):
+    """Текстовое поле, которое использует pyperclip вместо сломанного COM Qt."""
+    def keyPressEvent(self, event):
+        if event.matches(QKeySequence.Copy):
+            cursor = self.textCursor()
+            if cursor.hasSelection():
+                pyperclip.copy(cursor.selectedText())
+            return
+        if event.matches(QKeySequence.Paste):
+            try:
+                text = pyperclip.paste()
+                if text:
+                    self.insertPlainText(text)
+            except Exception:
+                pass
+            return
+        super().keyPressEvent(event)
 
 class PromptEditorDialog(QDialog):
     def __init__(self, prompts_dict, active_prompt_name, on_save_callback):
@@ -92,10 +112,12 @@ class PromptEditorDialog(QDialog):
         
         right_layout.addWidget(QLabel("Текст промта:"))
         
-        self.text_edit = QPlainTextEdit()
+        self.text_edit = SafePlainTextEdit()
         self.text_edit.setPlaceholderText("Напишите здесь инструкцию для нейросети...")
         right_layout.addWidget(self.text_edit)
-        
+
+        # Принудительное копирование и вставка
+ 
         self.btn_save = QPushButton("💾 Сохранить и использовать")
         self.btn_save.setObjectName("btn_save")
         self.btn_save.setCursor(QCursor(Qt.PointingHandCursor))
@@ -113,6 +135,19 @@ class PromptEditorDialog(QDialog):
         self.refresh_list()
         self.load_text_to_editor(self.current_selected_name)
 
+    def _force_copy(self):
+        cursor = self.text_edit.textCursor()
+        if cursor.hasSelection():
+            pyperclip.copy(cursor.selectedText())
+
+    def _force_paste(self):
+        try:
+            text = pyperclip.paste()
+            if text:
+                self.text_edit.insertPlainText(text)
+        except Exception:
+            pass
+        
     def refresh_list(self):
         self.list_widget.blockSignals(True)
         self.list_widget.clear()
