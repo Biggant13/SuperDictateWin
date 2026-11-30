@@ -12,6 +12,7 @@ class TrayDispatcher(QObject):
     restore_names = Signal()
     open_systems = Signal()
     copy_latest_meeting = Signal()
+    transcribe_file = Signal()
     open_transcribe_file = Signal()
     transcribe_done = Signal(str)
 

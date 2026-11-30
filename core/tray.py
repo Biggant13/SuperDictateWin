@@ -53,6 +53,7 @@ def start_tray(on_quit, sound_state, toggle_sound):
             # Часто используемые действия
             pystray.MenuItem("📝 Распознавания", lambda icon, item: dispatcher.open_history.emit(), default=True),
             pystray.MenuItem("📁 Папка встреч", lambda icon, item: dispatcher.open_meetings.emit()),
+            pystray.MenuItem("🎙️ Распознать файл", lambda icon, item: dispatcher.transcribe_file.emit()),
             pystray.MenuItem("📋 Скопировать текст последней встречи", lambda icon, item: dispatcher.copy_latest_meeting.emit()),
             pystray.MenuItem("🔠 Восстановить имена из буфера", lambda icon, item: dispatcher.restore_names.emit()),
             

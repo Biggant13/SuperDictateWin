@@ -399,6 +399,25 @@ def main():
         except Exception as e:
             logger.error(f"[Main] Не удалось открыть папку встреч: {e}")
 
+    def transcribe_file_dialog():
+        from core.meeting import transcribe_meeting_file
+        
+        folder = os.path.abspath("meetings")
+        os.makedirs(folder, exist_ok=True)
+        
+        # Открываем окно выбора WAV файла
+        filepath, _ = QFileDialog.getOpenFileName(None, "Выберите WAV-файл встречи", folder, "Audio Files (*.wav)")
+        
+        if filepath:
+            output_txt = filepath.replace(".wav", ".txt").replace(".WAV", ".txt")
+            
+            # Берем активный промт
+            prompts_dict = cfg.get("meeting_prompts", {})
+            active_name = cfg.get("active_meeting_prompt", "По умолчанию")
+            prompt_text = prompts_dict.get(active_name, "")
+            
+            logger.info(f"[Main] Запуск ручной расшифровки: {filepath}")
+            transcribe_meeting_file(filepath, output_txt, prompt_text, cfg)
 
     def open_prompt():
         from core.prompt_editor import open_prompt_window
@@ -494,7 +513,7 @@ def main():
     dispatcher.restore_names.connect(restore_last_names)
     dispatcher.open_systems.connect(open_systems_editor)
     dispatcher.copy_latest_meeting.connect(copy_latest_meeting_text)
-
+    dispatcher.transcribe_file.connect(transcribe_file_dialog)
 
 
 
