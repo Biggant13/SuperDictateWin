@@ -137,11 +137,18 @@ class SettingsDialog(QDialog):
             self.on_save_callback(new_cfg)
             
             gpu_changed = old_gpu != new_cfg["use_gpu"]
-            msg = "Настройки сохранены!"
             if gpu_changed:
-                msg += "\n\nВы изменили настройку видеокарты. Перезапустите приложение."
+                msg = "Настройки сохранены!\n\nВы изменили настройку видеокарты. Для применения требуется перезапуск."
+                reply = QMessageBox.question(self, "Требуется перезапуск", msg + "\n\nПерезапустить сейчас?", 
+                                             QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
+                if reply == QMessageBox.Yes:
+                    from core.qt_utils import dispatcher
+                    dispatcher.restart_app.emit()
+                    self.accept()
+                    return
+            else:
+                QMessageBox.information(self, "Успех", "Настройки сохранены!")
             
-            QMessageBox.information(self, "Успех", msg)
             self.accept()
             
         except Exception as e:

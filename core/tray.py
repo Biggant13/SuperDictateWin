@@ -24,14 +24,15 @@ def start_tray(on_quit, sound_state, toggle_sound):
 
         def toggle_sound_action(icon, item):
             toggle_sound()
-
+        
         # --- Вложенное меню: Управление ---
         settings_menu = pystray.Menu(
             pystray.MenuItem("⚙️ Настройки приложения", lambda icon, item: dispatcher.open_settings.emit()),
             pystray.MenuItem("✍️ Менеджер промтов", lambda icon, item: dispatcher.open_prompt.emit()),
             pystray.MenuItem("📚 Словарь систем", lambda icon, item: dispatcher.open_systems.emit()),
             pystray.Menu.SEPARATOR,
-            pystray.MenuItem("🔊 Звуковые сигналы", toggle_sound_action, checked=lambda item: sound_state[0])
+            pystray.MenuItem("🔊 Звуковые сигналы", toggle_sound_action, checked=lambda item: sound_state[0]),
+            pystray.MenuItem("🔄 Перезапустить", lambda icon, item: dispatcher.restart_app.emit())
         )
 
         # --- Вложенное меню: Помощь и логи ---
@@ -56,7 +57,8 @@ def start_tray(on_quit, sound_state, toggle_sound):
             pystray.MenuItem("🎙️ Распознать файл", lambda icon, item: dispatcher.transcribe_file.emit()),
             pystray.MenuItem("📋 Скопировать текст последней встречи", lambda icon, item: dispatcher.copy_latest_meeting.emit()),
             pystray.MenuItem("🔠 Восстановить имена из буфера", lambda icon, item: dispatcher.restore_names.emit()),
-            
+
+        
             pystray.Menu.SEPARATOR,
             
             # Вложенные меню

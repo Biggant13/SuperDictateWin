@@ -8,9 +8,12 @@ from huggingface_hub.utils import disable_progress_bars
 from .utils import format_text, is_hallucination, press_ctrl_v, _clipboard_copy_verified, get_context
 from core.config import BASE_DIR
 from core.stats import add_words
+import logging
+logger = logging.getLogger(__name__)
 
 class Transcriber:
     def __init__(self, config):
+        self.config = config
         self.model_name = config["model_name"]
         self.model_path = config.get("model_path", "")
         self.language = config.get("language", "ru")
@@ -37,42 +40,23 @@ class Transcriber:
         
         expected_file = os.path.join(model_path, "v3_e2e_rnnt_encoder.onnx")
         if os.path.exists(expected_file):
-            print(f"[Transcriber] Загрузка из локальной папки: '{model_path}'")
+            logger.info(f"[Transcriber] Загрузка из локальной папки: '{model_path}'")
             self.model = onnx_asr.load_model(self.model_name, model_path, providers=providers)
         else:
             repo_id = self.model_aliases.get(self.model_name, self.model_name)
             if "/" in repo_id:
-                print(f"[Transcriber] Скачивание модели '{repo_id}' в '{model_path}'...")
-                print("[Transcriber] Ожидание: качаем только нужные файлы (около 850 МБ).")
-                print("[Transcriber] Пожалуйста, не закрывайте окно. Это может занять несколько минут...")
-                allow_patterns = [
-                    "v3_e2e_rnnt_encoder.onnx",
-                    "v3_e2e_rnnt_decoder.onnx",
-                    "v3_e2e_rnnt_joint.onnx",
-                    "v3_e2e_rnnt_vocab.txt",
-                    "v3_e2e_rnnt.yaml",
-                    "config.json"
-                ]
+                logger.info(f"[Transcriber] Скачивание модели '{repo_id}' в '{model_path}'...")
+                allow_patterns = ["v3_e2e_rnnt_encoder.onnx", "v3_e2e_rnnt_decoder.onnx", "v3_e2e_rnnt_joint.onnx", "v3_e2e_rnnt_vocab.txt", "v3_e2e_rnnt.yaml", "config.json"]
                 try:
-                    snapshot_download(
-                        repo_id=repo_id,
-                        local_dir=model_path,
-                        allow_patterns=allow_patterns,
-                        max_workers=1
-                    )
-                    print("[Transcriber] Скачивание завершено! Загрузка модели в память...")
+                    snapshot_download(repo_id=repo_id, local_dir=model_path, allow_patterns=allow_patterns, max_workers=1)
+                    logger.info("[Transcriber] Скачивание завершено! Загрузка модели в память...")
                     self.model = onnx_asr.load_model(self.model_name, model_path)
-                except KeyboardInterrupt:
-                    print("\n[Transcriber] Скачивание прервано пользователем. Удалите недокачанную папку перед повторным запуском.")
-                    raise
                 except Exception as e:
-                    print(f"[Transcriber] Ошибка скачивания: {e}")
-                    print("[Transcriber] Откат к стандартному кэшу Hugging Face...")
+                    logger.error(f"[Transcriber] Ошибка скачивания: {e}")
                     self.model = onnx_asr.load_model(self.model_name, providers=providers)
             else:
-                print(f"[Transcriber] Скачивание с Hugging Face в кэш: '{self.model_name}'")
                 self.model = onnx_asr.load_model(self.model_name, providers=providers)
-        print("[Transcriber] Модель готова.")
+        logger.info("[Transcriber] Модель готова.")
 
     def transcribe_only(self, audio, processing_lock):
         """Распознает аудио и возвращает текст (без вставки и истории)."""
@@ -83,13 +67,15 @@ class Transcriber:
                 return ""
             if float(np.sqrt(np.mean(audio ** 2))) < 0.003:
                 return ""
+            
             raw_text = self.model.recognize(audio).strip()
+            
             if not raw_text or is_hallucination(raw_text):
                 return ""
             text = format_text(raw_text, has_selection=False, context_data="")
             return text
         except Exception as e:
-            print(f"[Transcriber] Ошибка распознавания (встреча): {e}")
+            logger.error(f"[Transcriber] Ошибка распознавания (встреча): {e}")
             return "[Ошибка распознавания]"
         finally:
             processing_lock.release()
@@ -103,30 +89,26 @@ class Transcriber:
             if float(np.sqrt(np.mean(audio ** 2))) < 0.003:
                 return
             
-            # Сначала распознаём, ПОТОМ получаем контекст (чтобы буфер был свободен)
-            print("[Transcriber] 🔄 Распознавание...")
+            logger.info("[Transcriber] 🔄 Распознавание...")
             raw_text = self.model.recognize(audio).strip()
             if not raw_text or is_hallucination(raw_text):
                 return
             
-            # Получаем контекст ПОСЛЕ распознавания
             has_selection, prev_char = get_context_fn()
-            
             text = format_text(raw_text, has_selection=has_selection, context_data=prev_char)
             add_record(text)
-            print(f"[Transcriber] 📝 {text}")
+            logger.info(f"[Transcriber] 📝 {text}")
             word_count = len(text.split())
             if word_count > 0:
                 add_words(word_count)
             
-            # Копируем с проверкой
             if not _clipboard_copy_verified(text):
-                print("[Transcriber] ❌ Текст не попал в буфер обмена!")
+                logger.error("[Transcriber] ❌ Текст не попал в буфер обмена!")
                 return
             
             time.sleep(0.1)
             press_ctrl_v()
         except Exception as e:
-            print(f"[Transcriber] Ошибка: {e}")
+            logger.error(f"[Transcriber] Ошибка: {e}")
         finally:
             processing_lock.release()

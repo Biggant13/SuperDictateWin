@@ -58,7 +58,13 @@ jobs:
             VERSION=$(grep -oP '__version__\s*=\s*"\K[^"]+' core/version.py)
             echo "Версия из core/version.py: $VERSION"
           fi
-          
+      
+      - name: Install test dependencies
+        run: pip install pytest
+
+      - name: Run tests
+        run: pytest tests/
+
       # ---------- СБОРКА ----------
 
       - name: Build with PyInstaller

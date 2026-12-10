@@ -1,18 +1,15 @@
-import subprocess
 import logging
 import sys
 import os
-from logging.handlers import RotatingFileHandler
 from core.config import BASE_DIR
 
-# Лог-файл будет лежать рядом с .exe (или в корне проекта при запуске из исходников)
 LOG_FILE = os.path.join(BASE_DIR, "superdictate.log")
 
 class StreamToLogger:
-    """Перенаправляет sys.stdout и sys.stderr в логгер."""
     def __init__(self, logger, log_level=logging.INFO):
         self.logger = logger
         self.log_level = log_level
+        self.linebuf = ''
 
     def write(self, buf):
         for line in buf.rstrip().splitlines():
@@ -22,40 +19,30 @@ class StreamToLogger:
         pass
 
 def setup_logger():
-    """Настраивает запись логов в файл (с ротацией) и в консоль (если она есть)."""
-    logger = logging.getLogger("SuperDictate")
+    logger = logging.getLogger()
     logger.setLevel(logging.INFO)
+    
+    # Очищаем старые обработчики, чтобы избежать дублирования
+    if logger.hasHandlers():
+        logger.handlers.clear()
+        
+    formatter = logging.Formatter('%(asctime)s - %(levelname)s - %(message)s')
 
-    # Защита от дублирования хендлеров при повторном вызове
-    if not logger.handlers:
-        # 1. Хендлер для файла (максимум 5 МБ, храним 2 старых файла)
-        file_handler = RotatingFileHandler(
-            LOG_FILE, maxBytes=5*1024*1024, backupCount=2, encoding='utf-8'
-        )
-        file_formatter = logging.Formatter('%(asctime)s - %(levelname)s - %(message)s', datefmt='%Y-%m-%d %H:%M:%S')
-        file_handler.setFormatter(file_formatter)
-        logger.addHandler(file_handler)
+    # 1. Файловый обработчик (delay=True, чтобы не блокировать файл)
+    file_handler = logging.FileHandler(LOG_FILE, encoding='utf-8', delay=True)
+    file_handler.setFormatter(formatter)
+    logger.addHandler(file_handler)
 
-        # 2. Хендлер для консоли (только если мы запущены из исходников или console=True)
-        if sys.stdout is not None:
-            console_handler = logging.StreamHandler(sys.__stdout__)
-            # В консоль выводим только само сообщение (как раньше делал print)
-            console_handler.setFormatter(logging.Formatter('%(message)s'))
-            logger.addHandler(console_handler)
+    # 2. Консольный обработчик (пишет напрямую в стандартный вывод)
+    console_handler = logging.StreamHandler(sys.stdout)
+    console_handler.setFormatter(formatter)
+    logger.addHandler(console_handler)
 
-    # Перехватываем все print() и ошибки в приложении
-    sys.stdout = StreamToLogger(logger, logging.INFO)
+    # --- УБРАЛИ ПОДМЕНУ sys.stdout! ---
+    # Теперь print() будет писать в консоль как обычно, а logger.info() — в файл и консоль.
 
-    logger.info("--- Запуск SuperDictate ---")
     return logger
+
 def open_log_file():
-    """Открывает файл лога в системном просмотрщике."""
-    if not os.path.exists(LOG_FILE):
-        return
-    try:
-        if sys.platform == 'win32':
-            os.startfile(LOG_FILE)
-        else:
-            subprocess.Popen(['xdg-open', LOG_FILE])
-    except Exception as e:
-        print(f"[Logger] Не удалось открыть лог: {e}")
+    if os.path.exists(LOG_FILE):
+        os.startfile(LOG_FILE)

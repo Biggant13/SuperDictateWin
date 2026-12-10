@@ -7,6 +7,7 @@ import ctypes
 from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
 from PySide6.QtCore import QTimer
 from core.qt_utils import get_qapp, dispatcher
+import subprocess
 
 
 from core.config import BASE_DIR
@@ -66,6 +67,7 @@ def _run_splash_process(q):
     splash.run()
 
 def main():
+    logger.info("--- Запуск SuperDictate ---")
     # 1. Запускаем сплэш в отдельном ПРОЦЕССЕ (обходим GIL)
     q = multiprocessing.Queue()
     p = multiprocessing.Process(target=_run_splash_process, args=(q,), daemon=True)
@@ -169,12 +171,9 @@ def main():
     hotkey_mgr_mic = HotkeyManager(hotkey_mic_set, lambda: start_recording(audio_mic), lambda: stop_recording(audio_mic), logger)
     hotkey_mgr_sys = HotkeyManager(hotkey_sys_set, lambda: start_recording(audio_sys), lambda: stop_recording(audio_sys), logger)
     # Настраиваем очередь логов для воркеров
-    log_queue = multiprocessing.Queue()
     # Берем текущие обработчики логов (файл и консоль)
     handlers = logger.handlers[:]
-    queue_listener = QueueListener(log_queue, *handlers, respect_handler_level=True)
-    queue_listener.start()
-    meeting_recorder = MeetingRecorder(audio_mic, audio_sys, transcriber, processing_lock, log_queue)    
+    meeting_recorder = MeetingRecorder(audio_mic, audio_sys, transcriber, processing_lock)    
     hotkey_meeting_set = parse_hotkey(cfg.get("hotkey_meeting", "f7"))
 
     def toggle_meeting():
@@ -247,6 +246,7 @@ def main():
                 json.dump(cfg, f, indent=2, ensure_ascii=False)
         except Exception as e:
             logger.error(f"[Main] Ошибка сохранения позиции оверлея: {e}")
+    
 
     # Создаем QApplication (главный цикл Qt)
     app = QApplication.instance()
@@ -483,6 +483,21 @@ def main():
         restored = deanonymize_text(text, orig_filepath)
         pyperclip.copy(restored)
         logger.info("[Main] Имена успешно восстановлены в буфере обмена!")
+
+    def restart_application():
+        logger.info("[Main] Перезапуск приложения по запросу...")
+        _shutdown() # Корректно останавливаем хуки, звуки и оверлей
+        
+        # Запускаем новый экземпляр процесса
+        if getattr(sys, 'frozen', False):
+            # Для собранного .exe
+            subprocess.Popen([sys.executable] + sys.argv[1:])
+        else:
+            # Для запуска через python (например, python main.py)
+            subprocess.Popen([sys.executable] + sys.argv)
+            
+        # Принудительно завершаем текущий процесс, чтобы не осталось фоновых потоков
+        os._exit(0)
     
     def copy_latest_meeting_text():
         import pyperclip
@@ -521,6 +536,7 @@ def main():
     dispatcher.open_systems.connect(open_systems_editor)
     dispatcher.copy_latest_meeting.connect(copy_latest_meeting_text)
     dispatcher.transcribe_file.connect(transcribe_file_dialog)
+    dispatcher.restart_app.connect(restart_application)
 
 
 
@@ -538,12 +554,11 @@ def main():
     
 
     try:
-        queue_listener.stop()
         app.exec()  # Запускаем главный цикл Qt
     finally:
         _shutdown()
 
 if __name__ == "__main__":
     import multiprocessing
-    multiprocessing.freeze_support()  # Обязательно первым!
+    multiprocessing.freeze_support() # Обязательно!
     main()

@@ -10,19 +10,23 @@ import wave
 logger = logging.getLogger(__name__)
 
 # --- ЭТОТ ФУНКЦИЯ БУДЕТ РАБОТАТЬ В ОТДЕЛЬНОМ ПРОЦЕССЕ ---
-def _meeting_worker(wav_path, output_txt_path, prompt_text, config_dict, log_queue=None):
+def _meeting_worker(wav_path, output_txt_path, prompt_text, config_dict, record_start_time, record_end_time):
     """Воркер для обработки встречи."""
     import logging
-    from logging.handlers import QueueHandler
+    import datetime
+    import time
+    import os
+    import sys
     
-    # Вешаем QueueHandler на КОРНЕВОЙ логгер, чтобы все модули (diarizer, transcriber) писали в файл
-    root_logger = logging.getLogger()
-    root_logger.setLevel(logging.INFO)
-    if log_queue:
-        root_logger.addHandler(QueueHandler(log_queue))
-        
+    from core.logger import setup_logger, StreamToLogger
+    setup_logger() # Инициализируем логгер для нового процесса
+    
     worker_logger = logging.getLogger("MeetingWorker")
+    # Перенаправляем print в логгер
+    # sys.stdout = StreamToLogger(worker_logger, logging.INFO)
+    # sys.stderr = StreamToLogger(worker_logger, logging.ERROR)
     
+    process_start_time = time.time()
     try:
         worker_logger.info(f"[Worker] Старт обработки: {wav_path}")
         
@@ -47,48 +51,81 @@ def _meeting_worker(wav_path, output_txt_path, prompt_text, config_dict, log_que
         import threading
         local_lock = threading.Lock()
         
-        # 4. Запись результата
+        # Собираем текст в память, чтобы потом записать всё вместе с метаданными
+        transcription_lines = []
+        
+        if not segments:
+            worker_logger.warning("[Worker] Диаризация не дала результатов. Сплошной текст.")
+            chunk_size = sample_rate * 30
+            for i in range(0, len(audio), chunk_size):
+                chunk = audio[i:i+chunk_size]
+                if float(np.sqrt(np.mean(chunk ** 2))) < 0.003: continue
+                text = transcriber.transcribe_only(chunk, local_lock)
+                if text: transcription_lines.append(text + "\n")
+        else:
+            # Группировка сегментов
+            grouped = []
+            current = None
+            for seg in segments:
+                if current and seg["speaker"] == current["speaker"] and (seg["start"] - current["end"]) < 1.5:
+                    current["end"] = seg["end"]
+                else:
+                    if current: grouped.append(current)
+                    current = seg
+            if current: grouped.append(current)
+            
+            for seg in grouped:
+                start_sample = int(seg["start"] * sample_rate)
+                end_sample = int(seg["end"] * sample_rate)
+                chunk = audio[start_sample:end_sample]
+                if len(chunk) < sample_rate * 0.3: continue
+                text = transcriber.transcribe_only(chunk, local_lock)
+                if text:
+                    spk = seg.get("speaker", 0)
+                    if isinstance(spk, int):
+                        speaker_label = f"Спикер {spk + 1}"
+                    else:
+                        speaker_label = str(spk).replace("SPEAKER_", "Спикер ")
+                    transcription_lines.append(f"[{speaker_label}]: {text}\n")
+                    
+        # --- СБОРКА МЕТАДАННЫХ И ЗАПИСЬ ---
+        process_end_time = time.time()
+        
+        # Считаем время
+        if record_start_time and record_end_time and record_end_time > record_start_time:
+            record_duration = record_end_time - record_start_time
+        else:
+            record_duration = len(audio) / sample_rate
+        process_duration = process_end_time - process_start_time
+        
+        def fmt_time(sec):
+            return f"{int(sec//3600):02d}:{int((sec%3600)//60):02d}:{int(sec%60):02d}"
+            
+        model_ver = config_dict.get("model_variant", "v3").lower()
+        model_name = "GigaAM v4 (ONNX)" if model_ver == "v4" else "GigaAM v3"
+        date_str = datetime.datetime.now().strftime("%d.%m.%Y %H:%M")
+        
+        header = (
+            f"--- МЕТАДАННЫЕ ВСТРЕЧИ ---\n"
+            f"Дата: {date_str}\n"
+            f"Модель: {model_name}\n"
+            f"Время записи: {fmt_time(record_duration)}\n"
+            f"Время обработки: {fmt_time(process_duration)}\n"
+            f"---------------------------\n\n"
+        )
+        
+        # Записываем всё в файл
         with open(output_txt_path, "w", encoding="utf-8") as f:
+            f.write(header)
             if prompt_text and prompt_text.strip():
                 f.write(prompt_text.strip() + "\n\n--- РАСШИФРОВКА ВСТРЕЧИ ---\n\n")
             else:
                 f.write("--- РАСШИФРОВКА ВСТРЕЧИ ---\n\n")
-                
-            if not segments:
-                worker_logger.warning("[Worker] Диаризация не дала результатов. Сплошной текст.")
-                chunk_size = sample_rate * 30
-                for i in range(0, len(audio), chunk_size):
-                    chunk = audio[i:i+chunk_size]
-                    if float(np.sqrt(np.mean(chunk ** 2))) < 0.003: continue
-                    text = transcriber.transcribe_only(chunk, local_lock) # Lock не нужен в своем процессе
-                    if text: f.write(text + "\n")
-            else:
-                # Группировка сегментов
-                grouped = []
-                current = None
-                for seg in segments:
-                    if current and seg["speaker"] == current["speaker"] and (seg["start"] - current["end"]) < 1.5:
-                        current["end"] = seg["end"]
-                    else:
-                        if current: grouped.append(current)
-                        current = seg
-                if current: grouped.append(current)
-                
-                for seg in grouped:
-                    start_sample = int(seg["start"] * sample_rate)
-                    end_sample = int(seg["end"] * sample_rate)
-                    chunk = audio[start_sample:end_sample]
-                    if len(chunk) < sample_rate * 0.3: continue
-                    text = transcriber.transcribe_only(chunk, local_lock)
-                    if text:
-                        spk = seg.get("speaker", 0)
-                        if isinstance(spk, int):
-                            speaker_label = f"Спикер {spk + 1}"
-                        else:
-                            speaker_label = str(spk).replace("SPEAKER_", "Спикер ")
-                        f.write(f"[{speaker_label}]: {text}\n")
+            f.write("".join(transcription_lines))
                         
         worker_logger.info(f"[Worker] ✅ Готово! Сохранено: {output_txt_path}")
+        
+        # --- ОБЕЗЛИЧИВАНИЕ ---
         try:
             from core.anonymizer import anonymize_text
             with open(output_txt_path, "r", encoding="utf-8") as f:
@@ -98,7 +135,6 @@ def _meeting_worker(wav_path, output_txt_path, prompt_text, config_dict, log_que
             marker = "--- РАСШИФРОВКА ВСТРЕЧИ ---"
             if marker in full_text:
                 parts = full_text.split(marker, 1)
-                # Промт оставляем как есть, добавляем маркер обратно
                 prompt_part = parts[0] + marker + "\n\n"
                 transcript_part = parts[1]
             else:
@@ -121,7 +157,6 @@ def _meeting_worker(wav_path, output_txt_path, prompt_text, config_dict, log_que
     except Exception as e:
         worker_logger.error(f"[Worker] ❌ КРИТИЧЕСКАЯ ОШИБКА: {e}")
         import traceback
-        # Сохраняем текст ошибки в файл, чтобы ты мог его прочитать
         try:
             with open(output_txt_path + ".error.log", "w", encoding="utf-8") as ef:
                 ef.write(traceback.format_exc())
@@ -129,7 +164,7 @@ def _meeting_worker(wav_path, output_txt_path, prompt_text, config_dict, log_que
 
 # --- ОСНОВНОЙ КЛАСС ---
 class MeetingRecorder:
-    def __init__(self, audio_mic, audio_sys, transcriber, processing_lock, log_queue=None):
+    def __init__(self, audio_mic, audio_sys, transcriber, processing_lock):
         self.audio_mic = audio_mic
         self.audio_sys = audio_sys
         self.transcriber = transcriber
@@ -140,7 +175,8 @@ class MeetingRecorder:
         self.is_processing = False
         self.file_path = ""
         self.current_wav_path = "" # Путь к сохраненному аудио
-        self.log_queue = log_queue
+        self.record_start_time = 0.0
+        self.record_end_time = 0.0
 
     def start(self, prompt_text=""):
         if self.recording or self.is_processing:
@@ -161,6 +197,7 @@ class MeetingRecorder:
                 return False
                 
             self.recording = True
+            self.record_start_time = time.time()
             with open(self.file_path, "w", encoding="utf-8") as f:
                 if prompt_text and prompt_text.strip():
                     f.write(prompt_text.strip() + "\n\n--- РАСШИФРОВКА ВСТРЕЧИ ---\n\n")
@@ -178,6 +215,7 @@ class MeetingRecorder:
             return False
             
         self.recording = False
+        self.record_end_time = time.time()
         self.audio_mic.stop()
         self.audio_sys.stop()
         
@@ -247,7 +285,7 @@ class MeetingRecorder:
             # Создаем и запускаем процесс
             p = multiprocessing.Process(
                 target=_meeting_worker,
-                args=(self.current_wav_path, self.file_path, prompt_text, config_dict, self.log_queue),
+                args=(self.current_wav_path, self.file_path, prompt_text, config_dict, self.record_start_time, self.record_end_time),
                 daemon=True
             )
             p.start()
@@ -275,10 +313,10 @@ def transcribe_meeting_file(wav_path: str, output_txt_path: str, prompt_text: st
         
     logger.info(f"[Meeting] 🚀 Запуск ручного процесса расшифровки: {wav_path}")
     
+    # Передаем 0.0 для времени записи, так как это ручная расшифровка старого файла
     p = multiprocessing.Process(
         target=_meeting_worker,
-        args=(wav_path, output_txt_path, prompt_text, config_dict),
+        args=(wav_path, output_txt_path, prompt_text, config_dict, 0.0, 0.0, None),
         daemon=True
     )
     p.start()
-    # Мы не делаем join() здесь, чтобы не блокировать UI, процесс сам отработает

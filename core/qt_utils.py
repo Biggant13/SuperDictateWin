@@ -15,6 +15,9 @@ class TrayDispatcher(QObject):
     transcribe_file = Signal()
     open_transcribe_file = Signal()
     transcribe_done = Signal(str)
+    restart_app = Signal()
+
+
 
 dispatcher = TrayDispatcher()
 
