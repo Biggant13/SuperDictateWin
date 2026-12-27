@@ -22,7 +22,7 @@ DEFAULT_CONFIG = {
     "input_device": "",
     "copy_method": "insert",        # "insert" (Ctrl+Insert, безопасно) | "ctrl_c" (может убить процесс в терминале)
     "smart_insertion": True,
-    "use_gpu": True,
+    "use_gpu": False,
 }
 
 def load_config():
