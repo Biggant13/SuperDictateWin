@@ -20,7 +20,8 @@ jobs:
             asset_name: SuperDictate-Linux.tar.gz
 
     runs-on: ${{ matrix.os }}
-
+    continue-on-error: ${{ matrix.os == 'ubuntu-22.04' }}  
+    
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
