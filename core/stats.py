@@ -1,9 +1,7 @@
-import os
 import json
 from datetime import date
-
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-STATS_PATH = os.path.join(BASE_DIR, "stats.json")
+import os
+from core.paths import STATS_FILE as STATS_PATH
 
 def load_stats():
     today_str = str(date.today())

@@ -1,9 +1,7 @@
 import logging
 import sys
 import os
-from core.config import BASE_DIR
-
-LOG_FILE = os.path.join(BASE_DIR, "superdictate.log")
+from core.paths import LOG_FILE
 
 class StreamToLogger:
     def __init__(self, logger, log_level=logging.INFO):

@@ -6,10 +6,9 @@ from PySide6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushB
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QCursor
 
-from core.config import BASE_DIR
+from core.paths import HISTORY_FILE
 from core.qt_utils import get_qapp
 
-HISTORY_FILE = os.path.join(BASE_DIR, "history.json")
 MAX_RECORDS = 100
 
 # --- ЛОГИКА РАБОТЫ С ФАЙЛОМ ---

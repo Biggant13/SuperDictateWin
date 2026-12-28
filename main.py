@@ -9,10 +9,9 @@ from PySide6.QtCore import QTimer
 from core.qt_utils import get_qapp, dispatcher
 import subprocess
 
+from core.paths import CRASH_LOG_FILE
+_crash_log = open(CRASH_LOG_FILE, "a", encoding="utf-8")
 
-from core.config import BASE_DIR
-
-_crash_log = open(os.path.join(BASE_DIR, "crash.log"), "a", encoding="utf-8")
 _crash_log.write(f"\n--- start ---\n")
 _crash_log.flush()
 faulthandler.enable(file=_crash_log, all_threads=True)
@@ -28,7 +27,7 @@ from core.platform import get_platform
 from core.logger import setup_logger
 logger = setup_logger()
 
-from core.config import load_config, CONFIG_PATH
+from core.config import load_config, CONFIG_PATH, BASE_DIR
 from core.audio import AudioRecorder
 from core.transcriber import Transcriber
 from core.ui import RecordingOverlay
@@ -77,6 +76,8 @@ def main():
 
     def init_app():
         try:
+            from core.migration import migrate_legacy_data
+            migrate_legacy_data()   # переносит config.json/history/stats/meetings из папки exe в %APPDATA%
             q.put("Загрузка конфигурации...")
             cfg = load_config()
             platform = get_platform()
@@ -355,8 +356,9 @@ def main():
         open_history_window(None)
 
     def open_transcribe_file():
-        meetings_dir = os.path.abspath("meetings")
-        os.makedirs(meetings_dir, exist_ok=True)
+        from core.paths import MEETINGS_DIR, ensure_meetings_dir
+        ensure_meetings_dir()
+        meetings_dir = MEETINGS_DIR
         wav_path = QFileDialog.getOpenFileName(
             None,
             "Выберите аудиофайл встречи (.wav)",
@@ -396,8 +398,9 @@ def main():
 
     def open_meetings_folder():
         import subprocess
-        folder = os.path.abspath("meetings")
-        os.makedirs(folder, exist_ok=True)
+        from core.paths import MEETINGS_DIR, ensure_meetings_dir
+        ensure_meetings_dir()
+        folder = MEETINGS_DIR
         try:
             if sys.platform == "win32":
                 os.startfile(folder)
@@ -408,9 +411,10 @@ def main():
 
     def transcribe_file_dialog():
         from core.meeting import transcribe_meeting_file
+        from core.paths import MEETINGS_DIR, ensure_meetings_dir
         
-        folder = os.path.abspath("meetings")
-        os.makedirs(folder, exist_ok=True)
+        ensure_meetings_dir()
+        folder = MEETINGS_DIR
         
         # Открываем окно выбора WAV файла
         filepath, _ = QFileDialog.getOpenFileName(None, "Выберите WAV-файл встречи", folder, "Audio Files (*.wav)")
@@ -464,9 +468,9 @@ def main():
     def restore_last_names():
         import pyperclip
         from core.anonymizer import deanonymize_text
+        from core.paths import MEETINGS_DIR
         
-        # Ищем самый свежий файл _map.json
-        folder = os.path.abspath("meetings")
+        folder = MEETINGS_DIR
         if not os.path.exists(folder): return
         files = [os.path.join(folder, f) for f in os.listdir(folder) if f.endswith("_map.json")]
         if not files: 
@@ -501,7 +505,9 @@ def main():
     
     def copy_latest_meeting_text():
         import pyperclip
-        folder = os.path.abspath("meetings")
+        from core.paths import MEETINGS_DIR
+        
+        folder = MEETINGS_DIR
         if not os.path.exists(folder): return
         
         # Ищем самый свежий _anon.txt, если его нет — то обычный .txt

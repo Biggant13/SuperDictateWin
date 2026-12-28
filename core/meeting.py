@@ -181,21 +181,24 @@ class MeetingRecorder:
     def start(self, prompt_text=""):
         if self.recording or self.is_processing:
             return False
-            
+
         try:
-            os.makedirs("meetings", exist_ok=True)
+            from core.paths import MEETINGS_DIR, ensure_meetings_dir
+            ensure_meetings_dir()  # 3 попытки на WinError 5
+
             now = datetime.datetime.now()
-            days_ru = ["Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье"]
+            days_ru = ["Понедельник", "Вторник", "Среда", "Четверг",
+                       "Пятница", "Суббота", "Воскресенье"]
             day_name = days_ru[now.weekday()]
             timestamp = now.strftime("%d.%m.%Y_%H-%M-%S")
-            self.file_path = os.path.join("meetings", f"{timestamp}_{day_name}.txt")
-            
+            self.file_path = os.path.join(MEETINGS_DIR, f"{timestamp}_{day_name}.txt")
+
             if not self.audio_mic.start():
                 return False
             if not self.audio_sys.start():
                 self.audio_mic.stop()
                 return False
-                
+
             self.recording = True
             self.record_start_time = time.time()
             with open(self.file_path, "w", encoding="utf-8") as f:
@@ -232,6 +235,9 @@ class MeetingRecorder:
     def _save_meeting_audio(self):
         """Сохраняет сырое аудио встречи в WAV файл."""
         try:
+            from core.paths import MEETINGS_DIR, ensure_meetings_dir
+            ensure_meetings_dir()
+
             mic_audio = self.audio_mic.get_audio()
             sys_audio = self.audio_sys.get_audio()
             
@@ -246,7 +252,7 @@ class MeetingRecorder:
                 return
 
             timestamp = datetime.datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
-            self.current_wav_path = os.path.join("meetings", f"{timestamp}_meeting.wav")
+            self.current_wav_path = os.path.join(MEETINGS_DIR, f"{timestamp}_meeting.wav")
             
             max_val = np.max(np.abs(mixed_audio))
             if max_val > 0:
