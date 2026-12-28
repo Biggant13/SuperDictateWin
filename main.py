@@ -38,6 +38,8 @@ from core.meeting import MeetingRecorder
 from core.hotkey import HotkeyManager
 from core.history import open_history_window
 from core.settings import open_settings_window
+from core.update_dialog import open_update_dialog
+from core import updater as _updater
 from core.log_viewer import open_log_viewer
 
 task_queue = queue.Queue()
@@ -352,6 +354,24 @@ def main():
             smart_insertion[0] = bool(cfg.get("smart_insertion", True))
         open_settings_window(None, cfg, on_save)
 
+    def open_updates():
+        def on_install(installer_path):
+            if meeting_recorder.recording or meeting_recorder.is_processing:
+                QMessageBox.warning(
+                    None, "Обновление",
+                    "Идёт запись или обработка встречи.\n"
+                    "Дождитесь окончания и попробуйте снова."
+                )
+                return
+            _shutdown()
+            time.sleep(0.5)  # даём ОС освободить файловые хендлы
+            try:
+                _updater.launch_installer(installer_path)
+            finally:
+                os._exit(0)
+
+        open_update_dialog(None, on_install_cb=on_install)
+
     def open_history():
         open_history_window(None)
 
@@ -543,8 +563,7 @@ def main():
     dispatcher.copy_latest_meeting.connect(copy_latest_meeting_text)
     dispatcher.transcribe_file.connect(transcribe_file_dialog)
     dispatcher.restart_app.connect(restart_application)
-
-
+    dispatcher.open_updates.connect(open_updates)
 
     # Запускаем трей (без коллбэков, только базовые действия)
     start_tray(

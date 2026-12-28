@@ -40,7 +40,9 @@ def start_tray(on_quit, sound_state, toggle_sound):
             pystray.MenuItem("👁️ Окно логов", lambda icon, item: dispatcher.open_log.emit()),
             pystray.MenuItem("📄 Открыть лог в блокноте", lambda icon, item: open_log_file()),
             pystray.Menu.SEPARATOR,
-            pystray.MenuItem("❓ Как пользоваться", lambda icon, item: dispatcher.open_help.emit())
+            pystray.MenuItem("❓ Как пользоваться", lambda icon, item: dispatcher.open_help.emit()),
+            pystray.Menu.SEPARATOR,
+            pystray.MenuItem("🔄 Проверить обновления", lambda icon, item: dispatcher.open_updates.emit()),
         )
 
         # --- Главное меню ---
