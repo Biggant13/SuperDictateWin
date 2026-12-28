@@ -8,6 +8,7 @@ from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
 from PySide6.QtCore import QTimer
 from core.qt_utils import get_qapp, dispatcher
 import subprocess
+from core.screenshot import take_screenshot
 
 from core.paths import CRASH_LOG_FILE
 _crash_log = open(CRASH_LOG_FILE, "a", encoding="utf-8")
@@ -257,6 +258,15 @@ def main():
         app = QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)
 
+    def do_screenshot():
+        if not meeting_recorder.recording or not meeting_recorder.meeting_dir:
+            return
+        try:
+            take_screenshot(meeting_recorder.meeting_dir)
+            overlay.show_screenshot_ok()
+        except Exception as e:
+            logger.error(f"[Screenshot] {e}")
+
     overlay = RecordingOverlay(
         is_recording_cb=lambda: audio_mic.recording or audio_sys.recording,
         is_processing_cb=lambda: processing_lock.locked() or meeting_recorder.is_processing,
@@ -266,7 +276,9 @@ def main():
         source_cb=get_record_source,
         initial_x=cfg.get("overlay_x"),
         initial_y=cfg.get("overlay_y"),
-        on_pos_change_cb=save_overlay_pos
+        on_pos_change_cb=save_overlay_pos,
+        on_screenshot_cb=do_screenshot,
+        show_camera_cb=lambda: meeting_recorder.recording,
     )
 
     platform.start_key_listener(on_any_press, on_any_release)
@@ -489,24 +501,30 @@ def main():
         import pyperclip
         from core.anonymizer import deanonymize_text
         from core.paths import MEETINGS_DIR
-        
+
         folder = MEETINGS_DIR
         if not os.path.exists(folder): return
-        files = [os.path.join(folder, f) for f in os.listdir(folder) if f.endswith("_map.json")]
-        if not files: 
+        files = [f for f in _iter_meeting_files(folder) if f.endswith("_map.json")]
+        if not files:
             logger.warning("[Main] Нет сохраненных словарей для восстановления.")
             return
-            
+
         latest_map = max(files, key=os.path.getmtime)
-        # Нам нужен путь оригинального файла, чтобы найти карту
         orig_filepath = latest_map.replace("_map.json", ".txt")
-        
+
         text = pyperclip.paste()
         if not text.strip(): return
-        
+
         restored = deanonymize_text(text, orig_filepath)
         pyperclip.copy(restored)
         logger.info("[Main] Имена успешно восстановлены в буфере обмена!")
+
+    def _iter_meeting_files(root):
+        if not os.path.isdir(root):
+            return
+        for dirpath, _dirs, filenames in os.walk(root):
+            for fn in filenames:
+                yield os.path.join(dirpath, fn)
 
     def restart_application():
         logger.info("[Main] Перезапуск приложения по запросу...")
@@ -526,20 +544,21 @@ def main():
     def copy_latest_meeting_text():
         import pyperclip
         from core.paths import MEETINGS_DIR
-        
+
         folder = MEETINGS_DIR
         if not os.path.exists(folder): return
-        
-        # Ищем самый свежий _anon.txt, если его нет — то обычный .txt
-        files = [os.path.join(folder, f) for f in os.listdir(folder) if f.endswith("_anon.txt")]
+
+        files = [f for f in _iter_meeting_files(folder) if f.endswith("_anon.txt")]
         if not files:
-            files = [os.path.join(folder, f) for f in os.listdir(folder) 
-                     if f.endswith(".txt") and not f.endswith("_AI_Summary.txt") and not f.endswith("_map.json")]
-            
+            files = [f for f in _iter_meeting_files(folder)
+                     if f.endswith(".txt")
+                     and not f.endswith("_AI_Summary.txt")
+                     and not f.endswith("_map.json")]
+
         if not files:
             logger.warning("[Main] Нет файлов встреч для копирования.")
             return
-            
+
         latest_file = max(files, key=os.path.getmtime)
         try:
             with open(latest_file, "r", encoding="utf-8") as f:

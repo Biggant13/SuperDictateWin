@@ -175,6 +175,7 @@ class MeetingRecorder:
         self.is_processing = False
         self.file_path = ""
         self.current_wav_path = "" # Путь к сохраненному аудио
+        self.meeting_dir = ""
         self.record_start_time = 0.0
         self.record_end_time = 0.0
 
@@ -184,14 +185,21 @@ class MeetingRecorder:
 
         try:
             from core.paths import MEETINGS_DIR, ensure_meetings_dir
-            ensure_meetings_dir()  # 3 попытки на WinError 5
+            ensure_meetings_dir()
 
             now = datetime.datetime.now()
             days_ru = ["Понедельник", "Вторник", "Среда", "Четверг",
                        "Пятница", "Суббота", "Воскресенье"]
             day_name = days_ru[now.weekday()]
-            timestamp = now.strftime("%d.%m.%Y_%H-%M-%S")
-            self.file_path = os.path.join(MEETINGS_DIR, f"{timestamp}_{day_name}.txt")
+
+            # Имя папки — как раньше имя .txt: 29.12.2026_14-30-00_Вторник
+            folder_name = now.strftime("%d.%m.%Y_%H-%M-%S") + f"_{day_name}"
+            self.meeting_dir = os.path.join(MEETINGS_DIR, folder_name)
+            os.makedirs(self.meeting_dir, exist_ok=True)
+
+            # Имя файла внутри — только время: 14-30-00.txt
+            time_str = now.strftime("%H-%M-%S")
+            self.file_path = os.path.join(self.meeting_dir, f"{time_str}.txt")
 
             if not self.audio_mic.start():
                 return False
@@ -206,7 +214,7 @@ class MeetingRecorder:
                     f.write(prompt_text.strip() + "\n\n--- РАСШИФРОВКА ВСТРЕЧИ ---\n\n")
                 else:
                     f.write("--- РАСШИФРОВКА ВСТРЕЧИ ---\n\n")
-            logger.info(f"[Meeting] 🎤 Запись встречи начата: {self.file_path}")
+            logger.info(f"[Meeting] 🎤 Запись встречи начата: {self.meeting_dir}")
             return True
         except Exception as e:
             logger.error(f"[Meeting] Ошибка старта: {e}")
@@ -233,17 +241,14 @@ class MeetingRecorder:
         return True
 
     def _save_meeting_audio(self):
-        """Сохраняет сырое аудио встречи в WAV файл."""
         try:
             from core.paths import MEETINGS_DIR, ensure_meetings_dir
             ensure_meetings_dir()
 
             mic_audio = self.audio_mic.get_audio()
             sys_audio = self.audio_sys.get_audio()
-            
             min_len = min(len(mic_audio), len(sys_audio))
             if min_len > 0:
-                # Микшируем как в оригинале (clip вместо усреднения)
                 mixed_audio = np.clip(mic_audio[:min_len] + sys_audio[:min_len], -1.0, 1.0)
             else:
                 mixed_audio = mic_audio if len(mic_audio) > 0 else sys_audio
@@ -251,27 +256,26 @@ class MeetingRecorder:
             if len(mixed_audio) == 0:
                 return
 
-            timestamp = datetime.datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
-            self.current_wav_path = os.path.join(MEETINGS_DIR, f"{timestamp}_meeting.wav")
-            
+            time_str = datetime.datetime.now().strftime("%H-%M-%S")
+            base_dir = self.meeting_dir if (self.meeting_dir and os.path.isdir(self.meeting_dir)) else MEETINGS_DIR
+            self.current_wav_path = os.path.join(base_dir, f"{time_str}_meeting.wav")
+
             max_val = np.max(np.abs(mixed_audio))
             if max_val > 0:
                 mixed_audio = mixed_audio / max_val * 32767
             else:
                 mixed_audio = np.zeros_like(mixed_audio)
-                
             audio_int16 = mixed_audio.astype(np.int16)
-            
+
             with wave.open(self.current_wav_path, 'w') as wf:
                 wf.setnchannels(1)
                 wf.setsampwidth(2)
                 wf.setframerate(16000)
                 wf.writeframes(audio_int16.tobytes())
-                
             logger.info(f"[Meeting] 💾 Сырое аудио сохранено: {self.current_wav_path}")
         except Exception as e:
             logger.error(f"[Meeting] Ошибка при сохранении аудио: {e}")
-
+            
     def _start_processing_process(self):
         """Запускает воркер в отдельном процессе."""
         try:
