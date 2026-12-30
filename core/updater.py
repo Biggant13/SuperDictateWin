@@ -7,6 +7,8 @@ import urllib.error
 import subprocess
 import tempfile
 from core.version import __version__
+import ctypes
+import sys
 
 GITHUB_REPO = "Biggant13/SuperDictateWin"
 RELEASES_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
@@ -105,20 +107,29 @@ def download_file(url: str, dest: str, progress_cb=None, timeout: int = 60) -> s
 
 
 def launch_installer(installer_path: str) -> None:
-    """Запускает Inno Setup установщик в silent-режиме."""
     if not os.path.isfile(installer_path):
         raise FileNotFoundError(installer_path)
 
-    args = [
-        installer_path,
-        "/SILENT",             # прогресс-бар, без диалогов
-        "/SUPPRESSMSGBOXES",
-        "/CLOSEAPPLICATIONS",  # закроет нас через Restart Manager
-        "/NORESTART",
-    ]
-    # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
-    creationflags = 0x00000008 | 0x00000200
-    subprocess.Popen(args, creationflags=creationflags, close_fds=True)
+    # Лог установки рядом с установщиком (во временной папке)
+    log_path = os.path.join(os.path.dirname(installer_path), "install.log")
+
+    params = (
+        "/SILENT "
+        "/SUPPRESSMSGBOXES "
+        "/CLOSEAPPLICATIONS "
+        "/NORESTART "
+        f'/LOG="{log_path}"'
+    )
+
+    if sys.platform == "win32":
+        ret = ctypes.windll.shell32.ShellExecuteW(
+            None, "runas", installer_path, params, None, 1
+        )
+        if ret <= 32:
+            raise OSError(f"ShellExecuteW failed with code {ret}")
+    else:
+        import subprocess
+        subprocess.Popen([installer_path] + params.split())
 
 
 def temp_installer_path(filename: str = "") -> str:
